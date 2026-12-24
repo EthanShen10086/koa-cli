@@ -3,6 +3,7 @@ const path = require('path');
 
 const log4js = require('log4js');
 const log4jsConfig = require('../../log4js.config');
+const { redact } = require('./redact');
 
 log4js.configure(log4jsConfig);
 
@@ -12,7 +13,7 @@ class Logger {
 	static initialize(logDir = '../../logs') {
 		const logDirectory = path.join(__dirname, logDir);
 		if (!fs.existsSync(logDirectory)) {
-			fs.mkdirSync(logDirectory);
+			fs.mkdirSync(logDirectory, { recursive: true });
 		}
 		if (process.env.NODE_ENV === 'production') {
 			Logger.setLevel('INFO');
@@ -25,63 +26,99 @@ class Logger {
 		const levelList = ['DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'];
 		return levelList.indexOf(level) >= levelList.indexOf(this.level);
 	}
+	static formatEntry(level, message, extra) {
+		const entry = {
+			timestamp: new Date().toISOString(),
+			level: level.toUpperCase(),
+			...(extra || {}),
+		};
+		if (typeof message === 'string') {
+			entry.message = message;
+		} else if (message instanceof Error) {
+			entry.message = message.message;
+			entry.detail = message;
+		} else if (message && typeof message === 'object') {
+			Object.assign(entry, message);
+			if (!entry.message) {
+				entry.message = 'log event';
+			}
+		} else if (message !== undefined) {
+			entry.message = String(message);
+		}
+		return redact(entry);
+	}
 	static log(level, message, businessError) {
 		if (!this.shouldLog(level)) {
 			return;
 		}
-		const timestamp = new Date().toISOString();
-		let formattedMessage = '';
-		if (level !== 'ERROR') {
-			formattedMessage = `[${timestamp}][${level.toUpperCase()}]${message}\n`;
-		} else {
+		const extra = {};
+		if (businessError) {
 			const [code, msg] = businessError;
-			formattedMessage = `[${timestamp}][${level.toUpperCase()}]${code} ${msg}\n`;
+			extra.code = code;
+			extra.businessMessage = msg;
 		}
+		const formattedMessage = `${JSON.stringify(this.formatEntry(level, message, extra))}\n`;
 		switch (level) {
 			case 'DEBUG':
 				this.writeLog(formattedMessage);
-				console.debug(formattedMessage);
+				console.debug(formattedMessage.trim());
 				break;
 			case 'INFO':
 				this.writeLog(formattedMessage);
-				console.info(formattedMessage);
+				console.info(formattedMessage.trim());
 				break;
 			case 'WARN':
 				this.writeLog(formattedMessage);
-				console.warn(formattedMessage);
+				console.warn(formattedMessage.trim());
 				break;
 			case 'ERROR':
 			case 'FATAL':
 				this.writeLog(formattedMessage);
-				console.error(formattedMessage, message);
+				console.error(formattedMessage.trim());
 				break;
 			default:
 				this.writeLog(formattedMessage);
-				console.log(formattedMessage);
+				console.log(formattedMessage.trim());
 		}
 	}
-	// 开发的时候用
-	// 单独抽出来 只做 打印 不写入日志
 	static error(message, businessError) {
 		this.log('ERROR', message, businessError);
+	}
+	static warn(message) {
+		this.log('WARN', message);
 	}
 	static debug(message) {
 		this.log('DEBUG', message);
 	}
-	static info(message) {
+	static info(message, extra) {
+		if (extra) {
+			this.log('INFO', { message, ...extra });
+			return;
+		}
 		this.log('INFO', message);
 	}
-	// 生产查看日志信息
 	static writeLog(log) {
-		// 处理日志内容
 		let logContent;
 		if (typeof log === 'string') {
 			logContent = log;
 		} else {
-			// 如果日志是对象，将其转换为 JSON 字符串
-			logContent = JSON.stringify(log);
+			logContent = `${JSON.stringify(redact(log))}\n`;
 		}
-		fs.appendFileSync(path.join(this.logDir, 'app.log'), logContent);
+		try {
+			if (!fs.existsSync(this.logDir)) {
+				fs.mkdirSync(this.logDir, { recursive: true });
+			}
+			fs.appendFileSync(path.join(this.logDir, 'app.log'), logContent);
+		} catch (err) {
+			console.error(
+				JSON.stringify({
+					timestamp: new Date().toISOString(),
+					level: 'ERROR',
+					message: 'failed to write log file',
+					detail: err.message,
+				}),
+			);
+		}
 	}
 }
 

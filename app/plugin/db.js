@@ -2,17 +2,29 @@ const mysql = require('mysql2');
 const initConfig = require('../../config/config.default');
 const Logger = require('../utils/Logger');
 const ErrorCodeMap = require('../common/constant/errorCode');
-const defaultConfig = initConfig();
-const connection = mysql.createPool(defaultConfig.mysql);
 
-connection.getConnection((error, conn) => {
-	conn.connect((err) => {
-		if (err) {
-			Logger.error(error, ErrorCodeMap.ERROR_DATABASE_INIT);
-		} else {
-			Logger.info('database connect success');
-		}
-	});
+const defaultConfig = initConfig();
+const pool = mysql.createPool({
+	...defaultConfig.mysql,
+	waitForConnections: true,
+	connectionLimit: 10,
 });
 
-module.exports = connection.promise();
+if (process.env.NODE_ENV !== 'test') {
+	pool.getConnection((error, conn) => {
+		if (error || !conn) {
+			Logger.error(
+				error || new Error('database connection unavailable'),
+				ErrorCodeMap.ERROR_DATABASE_INIT,
+			);
+			return;
+		}
+		Logger.info('database connect success');
+		conn.release();
+	});
+}
+
+const connection = pool.promise();
+connection.close = () => pool.end();
+
+module.exports = connection;
