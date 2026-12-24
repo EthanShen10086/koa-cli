@@ -81,7 +81,7 @@ module.exports = {
 		'node/no-unsupported-features/es-syntax': [
 			'error',
 			{
-				version: '>=14.0.0',
+				version: '>=18.0.0',
 				ignores: ['modules', 'dynamicImport'],
 			},
 		],

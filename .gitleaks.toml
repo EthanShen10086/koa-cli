@@ -1,0 +1,9 @@
+title = "koa-cli"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder values in the committed example env file"
+paths = ['''(^|/)\.env\.example$''']
+regexes = ['''change_me(_to_a_long_random_string)?''']

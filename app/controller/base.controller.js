@@ -116,8 +116,8 @@ class BaseController {
 		if (error instanceof BusinessError) {
 			throw error;
 		} else {
-			ConstError[1] = error.message || ConstError[1];
-			throw new BusinessError(ConstError);
+			const safeError = [ConstError[0], error.message || ConstError[1]];
+			throw new BusinessError(safeError);
 		}
 	}
 }

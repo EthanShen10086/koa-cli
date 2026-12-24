@@ -11,15 +11,19 @@ const sequelize = new Sequelize(
 		host: defaultConfig.mysql.host,
 		port: defaultConfig.mysql.port,
 		dialect: 'mysql',
+		logging: false,
 	},
 );
 
-sequelize
-	.authenticate()
-	.then(() => {
-		Logger.info('数据库连接成功');
-	})
-	.catch((err) => {
-		Logger.error(err, ErrorCodeMap.ERROR_DATABASE_INIT);
-	});
+if (process.env.NODE_ENV !== 'test') {
+	sequelize
+		.authenticate()
+		.then(() => {
+			Logger.info('数据库连接成功');
+		})
+		.catch((err) => {
+			Logger.error(err, ErrorCodeMap.ERROR_DATABASE_INIT);
+		});
+}
+
 module.exports = sequelize;

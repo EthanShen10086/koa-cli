@@ -5,13 +5,31 @@ const path = require('path');
 const Logger = require('../app/utils/Logger');
 const ErrorCodeMap = require('../app/common/constant/errorCode');
 
-// 加载环境变量
-// 根据 NODE_ENV 加载不同的 .env 文件
-if (process.env.NODE_ENV === 'production') {
-	dotenv.config({ path: '.env.prod' });
-} else {
-	dotenv.config({ path: '.env' });
+function loadEnvFiles() {
+	const files = [];
+	if (process.env.NODE_ENV === 'production') {
+		files.push('.env.prod', '.env.production');
+	} else if (process.env.NODE_ENV) {
+		files.push(`.env.${process.env.NODE_ENV}`);
+	}
+	files.push('.env');
+	for (const file of files) {
+		dotenv.config({ path: file });
+	}
 }
+
+function readKeyMaterial(envName, filePath) {
+	if (process.env[envName]) {
+		return process.env[envName].replace(/\\n/g, '\n');
+	}
+	try {
+		return fs.readFileSync(filePath, 'utf8');
+	} catch {
+		return '';
+	}
+}
+
+loadEnvFiles();
 
 module.exports = (app) => {
 	const {
@@ -22,15 +40,14 @@ module.exports = (app) => {
 		MYSQL_DATABASE,
 		MYSQL_USER,
 		MYSQL_PASSWORD,
+		APP_SECRET,
+		CORS_ORIGIN,
 	} = process.env;
 
 	const config = {};
 
-	// 组件配置
 	config.componentID = 'yyh';
-	// 前端应用服务
 	config.contextPath = '/yyh-app';
-	// 静态资源
 	config.static = {
 		adminStaticPath: path.resolve(__dirname, '../static/admin'),
 		appStaticPath: path.resolve(__dirname, '../static/app'),
@@ -50,23 +67,33 @@ module.exports = (app) => {
 	config.staticOptions = {
 		cacheTime: 7 * 24 * 60 * 60 * 1000,
 	};
-	if (app) {
-		// cookie安全字符串
-		config.keys = `${app.name}_12345`;
-		// config.keys = `${app.name}_${process.env.APP_SECRET || 'default_secret'}`;
+
+	if (!APP_SECRET) {
+		if (process.env.NODE_ENV === 'production') {
+			throw new Error('APP_SECRET is required in production');
+		}
+		Logger.warn(
+			'APP_SECRET is not set; using an insecure development fallback',
+		);
 	}
-	// 应用基础配置
+	config.keys = [APP_SECRET || 'dev-only-insecure-secret'];
+	if (app) {
+		app.keys = config.keys;
+	}
+
+	config.corsOrigin =
+		CORS_ORIGIN ||
+		(process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8000');
+
 	config.app = {
 		host: APP_HOST,
 		port: APP_PORT,
-		// 后端接口服务
 		adminAPI: `${config.contextPath}/api/admin`,
 		webAPI: `${config.contextPath}/api/web`,
 		appAPI: `${config.contextPath}/api/app`,
 		commonAPI: `${config.contextPath}/api/common`,
 	};
 
-	// 数据库配置
 	config.mysql = {
 		host: MYSQL_HOST,
 		port: MYSQL_PORT,
@@ -75,42 +102,18 @@ module.exports = (app) => {
 		password: MYSQL_PASSWORD,
 	};
 
-	// 密钥配置;
 	try {
-		// const keysDir = path.resolve(__dirname, './keys');
-		// // 确保密钥目录存在
-		// if (!fs.existsSync(keysDir)) {
-		// 	fs.mkdirSync(keysDir, { recursive: true });
-		// }
-
-		// const privateKeyPath = path.join(keysDir, 'private.key');
-		// const publicKeyPath = path.join(keysDir, 'public.key');
-
-		// // 如果任一密钥文件不存在则生成新密钥对
-		// if (!fs.existsSync(privateKeyPath) || !fs.existsSync(publicKeyPath)) {
-		// 	const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
-		// 		modulusLength: 2048,
-		// 		publicKeyEncoding: {
-		// 			type: 'spki',
-		// 			format: 'pem',
-		// 		},
-		// 		privateKeyEncoding: {
-		// 			type: 'pkcs8',
-		// 			format: 'pem',
-		// 		},
-		// 	});
-		// 	fs.writeFileSync(privateKeyPath, privateKey);
-		// 	fs.writeFileSync(publicKeyPath, publicKey);
-		// }
-
-		// const PRIVATE_KEY = fs.readFileSync(privateKeyPath);
-		// const PUBLIC_KEY = fs.readFileSync(publicKeyPath);
-		const PRIVATE_KEY = fs.readFileSync(
+		const PRIVATE_KEY = readKeyMaterial(
+			'JWT_PRIVATE_KEY',
 			path.resolve(__dirname, './keys/private.key'),
 		);
-		const PUBLIC_KEY = fs.readFileSync(
+		const PUBLIC_KEY = readKeyMaterial(
+			'JWT_PUBLIC_KEY',
 			path.resolve(__dirname, './keys/public.key'),
 		);
+		if (!PRIVATE_KEY || !PUBLIC_KEY) {
+			throw new Error('JWT key material is not configured');
+		}
 		config.jwt = {
 			PRIVATE_KEY,
 			PUBLIC_KEY,

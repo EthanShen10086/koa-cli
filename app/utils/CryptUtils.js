@@ -1,4 +1,4 @@
-const bcrypt = require('bcrypt');
+const bcrypt = require('bcryptjs');
 class CryptUtils {
 	static encrypt(val) {
 		return bcrypt.hashSync(val, 10);
